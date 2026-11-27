@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f4f0e8">
+<title>房間三十秒｜Room in 30</title>
+<style>
+*{box-sizing:border-box} [hidden]{display:none!important}
+:root{color-scheme:light;font-family:system-ui,"PingFang TC","Microsoft JhengHei",sans-serif;background:#f4f0e8;color:#272a22}
+body{margin:0} main{max-width:760px;margin:auto;padding:22px 16px 30px}
+header,.bar,.section-title{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{border-bottom:1px solid #cdc5b7;padding-bottom:12px;margin-bottom:16px}
+h1,h2,p{margin:0} h1{font-family:Georgia,serif;font-size:clamp(24px,5vw,38px);letter-spacing:.04em}
+.brand{font:12px ui-monospace,monospace;letter-spacing:.12em;color:#535847;text-align:right}
+.bar{font-size:14px;margin-bottom:7px}.timer{font:bold 23px ui-monospace,monospace;font-variant-numeric:tabular-nums}.urgent{color:#a0352e}
+progress{display:block;width:100%;height:5px;appearance:none;border:0;background:#ddd5c6;margin-bottom:10px}
+progress::-webkit-progress-bar{background:#ddd5c6}progress::-webkit-progress-value{background:#556046}progress::-moz-progress-bar{background:#556046}
+.stage{position:relative;border:1px solid #bfb7a8;border-radius:14px;overflow:hidden;background:#dfd4c2}
+canvas{width:100%;height:auto;display:block}
+.pin{position:absolute;transform:translate(-50%,-50%);width:44px;height:44px;display:grid;place-items:center;border:2px solid white;border-radius:50%;background:#272a22;color:white;font-size:22px;box-shadow:0 2px 6px #29241545}
+.pin[aria-pressed=true]{background:#f4e6af;color:#292415;border-color:#292415}
+section{margin-top:13px}.section-title{margin-bottom:8px}.section-title h2{font-size:17px}.hint{font-size:13px;color:#535847}
+.choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.themes{grid-template-columns:repeat(2,minmax(0,1fr))}
+button{font:inherit;font-weight:650;touch-action:manipulation;cursor:pointer;color:inherit}
+button:focus-visible{outline:3px solid #8d4428;outline-offset:2px}
+.card{padding:8px 4px;min-height:51px;border:1px solid #c8beae;background:#fffcf5;border-radius:8px;font-size:14px}
+.card[aria-pressed=true]{border:2px solid #4b563e;background:#e7ebdc;padding:7px 3px}
+.swatch{display:block;width:32px;height:9px;margin:0 auto 5px;border-radius:8px;border:1px solid #29241526;background:var(--swatch)}
+.primary{margin-top:10px;width:100%;min-height:46px;background:#37412f;border:0;border-radius:8px;color:white}
+#result{background:#fffcf5;border:1px solid #c8beae;border-radius:12px;padding:12px}
+.score{font:bold 32px Georgia,serif}.breakdown{margin-top:4px}
+@media(prefers-reduced-motion:no-preference){.card,.pin{transition:background .12s}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>房間三十秒</h1><span class="brand">ROOM<br>IN 30</span></header>
+<div class="bar"><b id="brief">選一個風格</b><span class="timer" id="timer" role="timer">00:30</span></div>
+<progress id="timeBar" aria-label="剩餘時間" max="30" value="30"></progress>
+<div class="stage">
+<canvas id="room" width="1200" height="690" role="img" aria-label="客廳佈置預覽"></canvas>
+<div id="pins" hidden></div>
+</div>
+<section id="intro" aria-label="開始遊戲">
+  <div class="section-title"><h2>選擇佈置風格</h2><p class="hint">佈置 5 區，每局 30 秒</p></div>
+  <div class="choices themes">
+    <button class="card" data-theme="modern" aria-pressed="true"><span class="swatch" style="--swatch:#79826d"></span>現代風</button>
+    <button class="card" data-theme="kitsch" aria-pressed="false"><span class="swatch" style="--swatch:linear-gradient(90deg,#d95c80 50%,#e7ad40 50%)"></span>杈奇風 Kitsch</button>
+  </div>
+  <p class="hint" style="margin-top:8px">每佈置一區得 10 分，家具符合風格再加 10 分。</p>
+  <button class="primary" id="start">開始佈置</button>
+</section>
+<section id="play" hidden aria-label="家具選單">
+  <div class="section-title"><h2 id="zone"></h2><p class="hint">點家具放入 · 點房間圓點換區</p></div>
+  <div class="choices" id="options"></div>
+</section>
+<section id="result" hidden aria-labelledby="resultTitle">
+  <div class="section-title"><h2 id="resultTitle" tabindex="-1">時間到！</h2><span class="score"><span id="score"></span><small> / 100</small></span></div>
+  <p class="hint breakdown" id="breakdown"></p>
+  <button class="primary" id="retry">再玩一次</button>
+</section>
+</main>
+<script>
+const zones = [
+  { name: '沙發', x: 50, y: 49, items: [
+    ['亞麻沙發','#9b9c84','modern'], ['草莓沙發','#dd6993','kitsch'], ['藍絨沙發','#627f92','other']
+  ]},
+  { name: '地毯', x: 50, y: 87, items: [
+    ['棋盤地毯','#e28a9f','kitsch'], ['幾何地毯','#7991a6','other'], ['米灰地毯','#b0a18d','modern']
+  ]},
+  { name: '掛畫', x: 47, y: 19, items: [
+    ['星夜掛畫','#586c97','other'], ['留白掛畫','#a39477','modern'], ['波普掛畫','#e77ba4','kitsch']
+  ]},
+  { name: '立燈', x: 80, y: 35, items: [
+    ['蘑菇燈','#e08345','kitsch'], ['霧白立燈','#ece5cc','modern'], ['玻璃立燈','#82b9ac','other']
+  ]},
+  { name: '邊桌', x: 19, y: 68, items: [
+    ['胡桃木桌','#8d604b','modern'], ['午夜藍桌','#58748e','other'], ['檸檬邊桌','#e2af43','kitsch']
+  ]}
+];
+const themes = { modern: '現代風', kitsch: '杈奇風 Kitsch' };
+const $ = id => document.getElementById(id);
+const ctx = $('room').getContext('2d');
+const picks = Array(zones.length).fill(null);
+let theme = 'modern';
+let active = 0;
+let deadline = 0;
+let clock;
+let phase = 'intro';
+
+function rect(x,y,w,h,color,r=0) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.roundRect(x,y,w,h,r);
+  ctx.fill();
+}
+function oval(x,y,a,b,color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x,y,a,b,0,0,Math.PI*2);
+  ctx.fill();
+}
+function poly(color, points) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  points.forEach(([x,y],i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+  ctx.closePath();
+  ctx.fill();
+}
+function drawRoom(items) {
+  const pink = theme === 'kitsch';
+  ctx.setTransform(2,0,0,2,0,0);
+  let shade = ctx.createLinearGradient(0,0,600,230);
+  shade.addColorStop(0,pink ? '#f8cbbd' : '#f4ebe0');
+  shade.addColorStop(1,pink ? '#dc9a9c' : '#c8b9a5');
+  rect(0,0,600,235,shade);
+  poly(pink ? '#edb3aa' : '#dfd2bb',[[0,0],[83,0],[83,213],[0,254]]);
+  poly(pink ? '#be8182' : '#b3a48e',[[520,0],[600,0],[600,255],[520,213]]);
+  poly(pink ? '#c68368' : '#b68b67',[[0,254],[83,213],[520,213],[600,255],[600,345],[0,345]]);
+  ctx.strokeStyle = '#553d2a27';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 12; i++) {
+    ctx.beginPath();
+    ctx.moveTo(82 + i * 40,213);
+    ctx.lineTo(-100 + i * 73,345);
+    ctx.stroke();
+  }
+  rect(83,209,437,6,pink ? '#c17c7f' : '#b8ab95');
+  rect(100,37,93,99,'#9b8069',43);
+  rect(104,40,85,92,'#faf2dc',41);
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(108,44,77,84,38);
+  ctx.clip();
+  rect(108,44,77,84,'#c7dcda');
+  oval(163,77,12,12,'#fff1ba');
+  oval(113,128,59,35,'#a1af8d');
+  oval(173,136,68,43,'#7d987e');
+  rect(145,44,3,84,'#faf2dc');
+  rect(108,90,77,3,'#faf2dc');
+  ctx.restore();
+  poly('#fff3c338',[[108,134],[185,134],[378,345],[224,345],[90,214]]);
+  const [sofa,rug,art,lamp,table] = items;
+  if (rug) {
+    oval(301,290,159,34,'#50342130');
+    oval(301,285,157,33,rug[1]);
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(301,285,150,29,0,0,Math.PI*2);
+    ctx.clip();
+    for (let x=148;x<458;x+=25) {
+      if (rug[2] === 'kitsch') {
+        rect(x,252,12,17,'#fff2cf'); rect(x+12,269,13,17,'#fff2cf');
+        rect(x,286,12,17,'#fff2cf'); rect(x+12,303,13,17,'#fff2cf');
+      } else {
+        poly('#fff5dc50',[[x,251],[x+5,251],[x+48,320],[x+43,320]]);
+      }
+    }
+    ctx.restore();
+  }
+  if (art) {
+    rect(239,29,89,76,'#3d292632',2);
+    rect(235,26,89,76,'#564232',2);
+    rect(240,31,79,66,'#f6ebd7',1);
+    rect(251,41,57,46,art[1],1);
+    oval(285,56,art[2] === 'kitsch' ? 14 : 10,13,'#ffe0a0');
+    poly('#5e6552',[[251,87],[273,62],[293,87]]);
+    if (art[2] === 'kitsch') oval(293,76,13,11,'#b34263');
+  }
+  if (lamp) {
+    oval(473,248,28,8,'#68463035');
+    oval(470,245,20,5,'#594432');
+    rect(468,130,4,116,'#68503f',2);
+    if (lamp[2] === 'kitsch') oval(470,128,25,18,lamp[1]);
+    else poly(lamp[1],[[452,110],[485,110],[496,145],[441,145]]);
+    oval(470,145,26,4,'#f7e1ae');
+  }
+  if (sofa) {
+    oval(300,252,120,14,'#50342140');
+    rect(198,227,10,25,'#523d32',2);
+    rect(389,227,10,25,'#523d32',2);
+    rect(193,145,211,90,sofa[1],19);
+    rect(204,153,93,51,'#fff7dc30',13);
+    rect(301,153,93,51,'#fff7dc30',13);
+    rect(192,197,213,40,'#35262439',10);
+    rect(204,191,191,21,'#fff7dc36',8);
+    rect(181,178,28,57,sofa[1],11);
+    rect(391,178,28,57,sofa[1],11);
+    rect(183,180,23,15,'#fff7dc32',7);
+    rect(393,180,23,15,'#fff7dc32',7);
+    rect(220,167,30,29,sofa[2] === 'kitsch' ? '#f2b13e' : '#e7d8bd',7);
+    rect(352,169,28,26,sofa[2] === 'kitsch' ? '#9b68a4' : '#5f6953',7);
+  }
+  if (table) {
+    oval(130,270,39,8,'#50342133');
+    rect(104,235,6,32,'#664b3c',3);
+    rect(148,235,6,32,'#664b3c',3);
+    oval(129,235,37,9,'#624b3c');
+    oval(129,230,37,9,table[1]);
+    rect(122,206,16,23,'#eaddbc',5);
+    oval(130,205,13,6,'#708061');
+    oval(124,200,6,12,'#8b9a73');
+    oval(135,199,6,13,'#58674a');
+  }
+}
+
+const pinButtons = zones.map(({name,x,y},index) => {
+  const button = document.createElement('button');
+  button.className = 'pin';
+  button.style.left = x + '%';
+  button.style.top = y + '%';
+  button.addEventListener('click', () => {
+    if (!roundIsOpen()) return;
+    active = index;
+    render();
+  });
+  $('pins').append(button);
+  return button;
+});
+
+function render(focusChoice = false) {
+  const items = picks.map((pick,i) => zones[i].items[pick]);
+  const preview = zones.map(zone => zone.items.find(item => item[2] === theme));
+  drawRoom(phase === 'intro' ? preview : items);
+  const placed = items.filter(Boolean).length;
+  $('room').setAttribute('aria-label', phase === 'intro' ? themes[theme] + '客廳示範' : '客廳：' + (items.filter(Boolean).map(item => item[0]).join('、') || '尚未擺放家具'));
+  $('brief').textContent = phase === 'intro' ? '選一個風格' : themes[theme] + ' · 已佈置 ' + placed + '／5';
+  if (phase !== 'play') return;
+  $('zone').textContent = zones[active].name;
+  pinButtons.forEach((button,i) => {
+    button.textContent = picks[i] === null ? '+' : '✓';
+    button.setAttribute('aria-label', zones[i].name + (picks[i] === null ? '，未佈置' : '，已佈置'));
+    button.setAttribute('aria-pressed', i === active);
+  });
+  $('options').replaceChildren(...zones[active].items.map(([name,color],index) => {
+    const button = document.createElement('button');
+    button.className = 'card';
+    button.setAttribute('aria-pressed', index === picks[active]);
+    const swatch = document.createElement('span');
+    swatch.className = 'swatch';
+    swatch.style.setProperty('--swatch',color);
+    button.append(swatch,name);
+    button.addEventListener('click', () => {
+      if (!roundIsOpen()) return;
+      picks[active] = index;
+      const next = picks.findIndex((pick,i) => i > active && pick === null);
+      if (next !== -1) active = next;
+      else if (picks.includes(null)) active = picks.indexOf(null);
+      render(true);
+    });
+    return button;
+  }));
+  if (focusChoice) ($('options').querySelector('[aria-pressed="true"]') || $('options').firstElementChild).focus({preventScroll:true});
+}
+
+function updateTime(seconds) {
+  $('timer').textContent = '00:' + String(seconds).padStart(2,'0');
+  $('timer').classList.toggle('urgent', seconds <= 5);
+  $('timeBar').value = seconds;
+}
+function roundIsOpen() {
+  if (phase !== 'play') return false;
+  if (performance.now() < deadline) return true;
+  finish();
+  return false;
+}
+function tick() {
+  if (roundIsOpen()) updateTime(Math.ceil((deadline - performance.now()) / 1000));
+}
+function finish() {
+  clearInterval(clock);
+  phase = 'result';
+  updateTime(0);
+  const placed = picks.filter(pick => pick !== null).length;
+  const matched = picks.filter((pick,i) => zones[i].items[pick]?.[2] === theme).length;
+  $('score').textContent = 10 * (placed + matched);
+  $('breakdown').textContent = '佈置 ' + placed * 10 + '／50 分 · 風格搭配 ' + matched * 10 + '／50 分';
+  $('play').hidden = $('pins').hidden = true;
+  $('result').hidden = false;
+  render();
+  $('resultTitle').focus({preventScroll:true});
+}
+const themeButtons = [...document.querySelectorAll('[data-theme]')];
+themeButtons.forEach(button => button.addEventListener('click', () => {
+  theme = button.dataset.theme;
+  themeButtons.forEach(option => option.setAttribute('aria-pressed', option === button));
+  render();
+}));
+$('start').addEventListener('click', () => {
+  picks.fill(null);
+  active = 0;
+  phase = 'play';
+  deadline = performance.now() + 30000;
+  $('intro').hidden = true;
+  $('play').hidden = $('pins').hidden = false;
+  updateTime(30);
+  render(true);
+  clock = setInterval(tick,100);
+});
+$('retry').addEventListener('click', () => {
+  phase = 'intro';
+  $('intro').hidden = false;
+  $('result').hidden = true;
+  updateTime(30);
+  render();
+  $('start').focus();
+});
+document.addEventListener('visibilitychange', tick);
+render();
+</script>
+</body>
+</html>
