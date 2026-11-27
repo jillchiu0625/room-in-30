@@ -29,7 +29,12 @@ button:focus-visible{outline:3px solid #8d4428;outline-offset:2px}
 .swatch{display:block;width:32px;height:9px;margin:0 auto 5px;border-radius:8px;border:1px solid #29241526;background:var(--swatch)}
 .primary{margin-top:10px;width:100%;min-height:46px;background:#37412f;border:0;border-radius:8px;color:white}
 #result{background:#fffcf5;border:1px solid #c8beae;border-radius:12px;padding:12px}
-.score{font:bold 32px Georgia,serif}.breakdown{margin-top:4px}
+.score{font:bold 32px Georgia,serif}.breakdown{margin-top:5px}
+.order{margin:0 0 9px;padding:9px 11px;border:1px solid #beaa89;border-radius:8px;background:#fff8e8;font-size:14px}
+.order-head{display:flex;justify-content:space-between;gap:8px;margin-bottom:4px}
+.order p{line-height:1.35}.met{color:#40622d}.over{color:#a0352e}
+.price{display:block;font-size:12px;font-weight:500;color:#535847;margin-top:2px}
+@media(prefers-reduced-motion:no-preference){.placed{animation:pop .24s ease-out}@keyframes pop{50%{transform:translate(-50%,-50%) scale(1.22)}}}
 @media(prefers-reduced-motion:no-preference){.card,.pin{transition:background .12s}}
 </style>
 </head>
@@ -38,6 +43,10 @@ button:focus-visible{outline:3px solid #8d4428;outline-offset:2px}
 <header><h1>房間三十秒</h1><span class="brand">ROOM<br>IN 30</span></header>
 <div class="bar"><b id="brief">選一個風格</b><span class="timer" id="timer" role="timer">00:30</span></div>
 <progress id="timeBar" aria-label="剩餘時間" max="30" value="30"></progress>
+<div class="order" id="order" hidden>
+  <div class="order-head"><b id="client"></b><b id="budget"></b></div>
+  <p id="requests"></p>
+</div>
 <div class="stage">
 <canvas id="room" width="1200" height="690" role="img" aria-label="客廳佈置預覽"></canvas>
 <div id="pins" hidden></div>
@@ -48,7 +57,7 @@ button:focus-visible{outline:3px solid #8d4428;outline-offset:2px}
     <button class="card" data-theme="modern" aria-pressed="true"><span class="swatch" style="--swatch:#79826d"></span>現代風</button>
     <button class="card" data-theme="kitsch" aria-pressed="false"><span class="swatch" style="--swatch:linear-gradient(90deg,#d95c80 50%,#e7ad40 50%)"></span>杈奇風 Kitsch</button>
   </div>
-  <p class="hint" style="margin-top:8px">每佈置一區得 10 分，家具符合風格再加 10 分。</p>
+  <p class="hint" style="margin-top:8px">限時接案：看客人的必買清單，想辦法兼顧風格和預算。</p>
   <button class="primary" id="start">開始佈置</button>
 </section>
 <section id="play" hidden aria-label="家具選單">
@@ -57,6 +66,7 @@ button:focus-visible{outline:3px solid #8d4428;outline-offset:2px}
 </section>
 <section id="result" hidden aria-labelledby="resultTitle">
   <div class="section-title"><h2 id="resultTitle" tabindex="-1">時間到！</h2><span class="score"><span id="score"></span><small> / 100</small></span></div>
+  <p id="verdict"></p>
   <p class="hint breakdown" id="breakdown"></p>
   <button class="primary" id="retry">再玩一次</button>
 </section>
@@ -80,6 +90,27 @@ const zones = [
   ]}
 ];
 const themes = { modern: '現代風', kitsch: '杈奇風 Kitsch' };
+// Prices follow the item order of each zone.
+const prices = [[5,6,3],[4,2,3],[2,3,4],[5,4,2],[4,2,3]];
+const orders = {
+  modern: [
+    { name: '夜班建築師', budget: 16, must: [[0,0],[3,1]] },
+    { name: '極簡收藏家', budget: 15, must: [[2,1],[4,0]] }
+  ],
+  kitsch: [
+    { name: '糖果店老闆', budget: 17, must: [[0,1],[2,2]] },
+    { name: '復古派對主辦人', budget: 17, must: [[1,0],[3,0]] }
+  ]
+};
+const played = { modern: 0, kitsch: 0 };
+let order;
+function getTotals() {
+  const placed = picks.filter(pick => pick !== null).length;
+  const spent = picks.reduce((total,pick,i) => total + (prices[i][pick] ?? 0), 0);
+  const matched = picks.filter((pick,i) => zones[i].items[pick]?.[2] === theme).length;
+  const fulfilled = order.must.filter(([i,pick]) => picks[i] === pick).length;
+  return { placed, spent, matched, fulfilled };
+}
 const $ = id => document.getElementById(id);
 const ctx = $('room').getContext('2d');
 const picks = Array(zones.length).fill(null);
@@ -226,6 +257,19 @@ function render(focusChoice = false) {
   const placed = items.filter(Boolean).length;
   $('room').setAttribute('aria-label', phase === 'intro' ? themes[theme] + '客廳示範' : '客廳：' + (items.filter(Boolean).map(item => item[0]).join('、') || '尚未擺放家具'));
   $('brief').textContent = phase === 'intro' ? '選一個風格' : themes[theme] + ' · 已佈置 ' + placed + '／5';
+  if (phase === 'intro') return;
+  const {spent, matched} = getTotals();
+  const remaining = order.budget - spent;
+  $('client').textContent = order.name;
+  $('budget').textContent = remaining < 0 ? '超支 ' + (-remaining) + ' 枚' : '剩餘 ' + remaining + ' 枚';
+  $('budget').classList.toggle('over',remaining < 0);
+  $('requests').replaceChildren(...order.must.flatMap(([i,pick],index) => {
+    const label = document.createElement('span');
+    const done = picks[i] === pick;
+    label.classList.toggle('met',done);
+    label.textContent = (done ? '✓ ' : '☐ ') + zones[i].items[pick][0];
+    return index === 0 ? [label] : ['　',label];
+  }), document.createElement('br'), '同風格家具 ' + Math.min(matched,3) + '／3');
   if (phase !== 'play') return;
   $('zone').textContent = zones[active].name;
   pinButtons.forEach((button,i) => {
@@ -240,10 +284,22 @@ function render(focusChoice = false) {
     const swatch = document.createElement('span');
     swatch.className = 'swatch';
     swatch.style.setProperty('--swatch',color);
-    button.append(swatch,name);
+    const price = document.createElement('span');
+    price.className = 'price';
+    price.textContent = prices[active][index] + ' 枚' + (zones[active].items[index][2] === theme ? ' · 同風格' : '');
+    button.append(swatch,name,price);
     button.addEventListener('click', () => {
       if (!roundIsOpen()) return;
+      const pin = pinButtons[active];
+      pin.classList.remove('placed');
+      void pin.offsetWidth;
+      pin.classList.add('placed');
+      const wasEmpty = picks[active] === null;
       picks[active] = index;
+      if (!wasEmpty) {
+        render(true);
+        return;
+      }
       const next = picks.findIndex((pick,i) => i > active && pick === null);
       if (next !== -1) active = next;
       else if (picks.includes(null)) active = picks.indexOf(null);
@@ -272,10 +328,19 @@ function finish() {
   clearInterval(clock);
   phase = 'result';
   updateTime(0);
-  const placed = picks.filter(pick => pick !== null).length;
-  const matched = picks.filter((pick,i) => zones[i].items[pick]?.[2] === theme).length;
-  $('score').textContent = 10 * (placed + matched);
-  $('breakdown').textContent = '佈置 ' + placed * 10 + '／50 分 · 風格搭配 ' + matched * 10 + '／50 分';
+  const {placed, spent, matched, fulfilled} = getTotals();
+  const withinBudget = spent <= order.budget;
+  const layoutPoints = 8 * placed;
+  const stylePoints = 5 * Math.min(matched,3);
+  const requestPoints = 15 * fulfilled;
+  const budgetPoints = placed === 5 && withinBudget ? 15 : 0;
+  const total = layoutPoints + stylePoints + requestPoints + budgetPoints;
+  $('score').textContent = total;
+  $('verdict').textContent = total === 100 ? '客人驗收通過，完美交件！' :
+    !withinBudget ? '家具都很好看，但帳單超支了。' :
+    fulfilled < 2 ? '客人還在找清單上的家具。' : '再補齊空位和風格，就能完美交件。';
+  $('breakdown').textContent = '佈置 ' + layoutPoints + '／40 · 風格 ' + stylePoints +
+    '／15 · 指定家具 ' + requestPoints + '／30 · 預算內完工 ' + budgetPoints + '／15';
   $('play').hidden = $('pins').hidden = true;
   $('result').hidden = false;
   render();
@@ -289,6 +354,10 @@ themeButtons.forEach(button => button.addEventListener('click', () => {
 }));
 $('start').addEventListener('click', () => {
   picks.fill(null);
+  const queue = orders[theme];
+  order = queue[played[theme] % queue.length];
+  played[theme]++;
+  $('order').hidden = false;
   active = 0;
   phase = 'play';
   deadline = performance.now() + 30000;
@@ -301,7 +370,7 @@ $('start').addEventListener('click', () => {
 $('retry').addEventListener('click', () => {
   phase = 'intro';
   $('intro').hidden = false;
-  $('result').hidden = true;
+  $('result').hidden = $('order').hidden = true;
   updateTime(30);
   render();
   $('start').focus();
